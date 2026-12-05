@@ -74,3 +74,18 @@ this partial verifier audit.
 ## Proof-status contract
 
 Each `CheckResult` distinguishes `passed` from `verified`. `passed` records whether the implemented predicate holds; `verified` records whether the predicate was established by an actual interval/exact-arithmetic check rather than by schema presence or a certificate-supplied assertion. Structural checks, legacy Boolean checks, and the `V_invertible` input assertion remain unverified. Full verification succeeds only when every required check passes and every result is proof-bearing. The adjoint norm tag is restricted to the documented `L3` and `L2` cases; unknown labels fail closed.
+
+
+## B4 V-matrix companion status (2026-12-05)
+
+- A SHA-256-bound companion proof is accepted through `--v-matrix-proof`.
+- The companion must carry `V_matrix` and exact-point `V_preconditioner` data.
+- B4 invokes `check_interval_matrix_invertibility` and requires its verified
+  Neumann residual result before accepting the invertibility hypothesis.
+- The companion's `source_certificate_sha256` must match the exact original
+  certificate bytes; the published certificate is not modified.
+- If no proof-bearing matrix data are supplied, `V_invertible: true` remains
+  an input assertion and the full verifier returns INCOMPLETE.
+- This proves only the V-invertibility sub-obligation. It does not certify that
+  the interval entries enclose the defining integrals, nor any other Appendix B
+  condition. The actual certificate data remain required.

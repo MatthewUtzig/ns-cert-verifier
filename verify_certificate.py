@@ -396,7 +396,7 @@ def check_interval_matrix_invertibility(matrix_data, preconditioner_data):
     )
 
 
-def b4_signs_weights(cert):
+def b4_signs_weights(cert, v_matrix_proof=None):
     w = arb(cert["w"])
     ws = arb(cert["w_star"])
 
@@ -425,11 +425,40 @@ def b4_signs_weights(cert):
                               "inequality verified by interval arithmetic",
                               f"d_{j} != 0")
 
-    if not cert.get("V_invertible", False):
-        print("    FAIL: V not declared invertible")
-        return CheckResult(False,
-                          "asserted by input",
-                          "V_invertible")
+    legacy_flag = cert.get("V_invertible")
+    if "V_invertible" in cert and not isinstance(legacy_flag, bool):
+        return CheckResult(False, "invalid input assertion", "V_invertible must be Boolean", verified=False)
+
+    proof = v_matrix_proof
+    if proof is None and ("V_matrix" in cert or "V_preconditioner" in cert):
+        if "V_matrix" not in cert or "V_preconditioner" not in cert:
+            return CheckResult(False, "interval matrix", "both V_matrix and V_preconditioner are required", verified=False)
+        proof = cert
+
+    if proof is not None:
+        if not isinstance(proof, dict):
+            return CheckResult(False, "interval matrix", "V-matrix proof must be an object", verified=False)
+        if legacy_flag is False:
+            return CheckResult(False, "conflicting input assertion", "V_invertible=false conflicts with the matrix proof", verified=False)
+        matrix = proof.get("V_matrix")
+        preconditioner = proof.get("V_preconditioner")
+        if matrix is None or preconditioner is None:
+            return CheckResult(False, "interval matrix", "proof must contain V_matrix and V_preconditioner", verified=False)
+        if not isinstance(matrix, list) or len(cert["d_j"]) != len(matrix):
+            return CheckResult(False, "interval matrix", "V_matrix order must equal the number of d_j coefficients", verified=False)
+        matrix_result = check_interval_matrix_invertibility(matrix, preconditioner)
+        if not matrix_result.passed or not matrix_result.verified:
+            return CheckResult(False, matrix_result.evidence, matrix_result.detail, verified=False)
+        v_evidence = "interval Neumann residual"
+        v_detail = matrix_result.detail
+        v_verified = True
+    else:
+        if legacy_flag is not True:
+            print("    FAIL: V has neither a matrix proof nor a positive legacy declaration")
+            return CheckResult(False, "asserted by input", "V_invertible missing or false", verified=False)
+        v_evidence = "asserted by input"
+        v_detail = "V_invertible"
+        v_verified = False
 
     Smax = arb(cert["S_max"])
 
@@ -444,9 +473,9 @@ def b4_signs_weights(cert):
 
     return CheckResult(
         True,
-        "asserted by input + inequalities verified by interval arithmetic",
-        "V_invertible + S bounds",
-        verified=False,
+        f"{v_evidence} + inequalities verified by interval arithmetic",
+        f"{v_detail} + S bounds",
+        verified=v_verified,
     )
 CHECKS = [
     ("B1 symmetry", b1_symmetry),
@@ -472,19 +501,48 @@ def load_certificate(path):
         return json.load(f)
 
 
-def run(path, mode="full", skip_hash=False):
+def load_v_matrix_proof(path, source_certificate_sha256):
+    """Load a companion proof and bind it to the exact certificate bytes."""
+    with open(path, encoding="utf-8") as f:
+        proof = json.load(f)
+    if not isinstance(proof, dict):
+        raise ValueError("V-matrix proof root must be a JSON object")
+    if proof.get("schema_version") != "appendix-b-v-matrix-proof.v1":
+        raise ValueError("unsupported V-matrix proof schema_version")
+    if proof.get("source_certificate_sha256") != source_certificate_sha256:
+        raise ValueError("V-matrix proof is bound to a different certificate SHA-256")
+    if not isinstance(proof.get("V_matrix"), list):
+        raise ValueError("V-matrix proof is missing its V_matrix array")
+    if not isinstance(proof.get("V_preconditioner"), list):
+        raise ValueError("V-matrix proof is missing its V_preconditioner array")
+    return proof
+
+
+def run(path, mode="full", skip_hash=False, v_matrix_proof_path=None):
+    source_certificate_sha256 = sha256_file(path)
     if not check_hash(path, skip_hash): return False
     cert = load_certificate(path)
     setup_precision()
     if mode == "structural":
         print("\nStructural checks:"); return structural(cert)
+
+    v_matrix_proof = None
+    if v_matrix_proof_path is not None:
+        try:
+            v_matrix_proof = load_v_matrix_proof(
+                v_matrix_proof_path, source_certificate_sha256
+            )
+        except Exception as e:
+            print(f"FAIL: V-matrix proof companion: {e}")
+            return False
+
     print("\nAppendix B checks:")
     allp = True
     all_verified = True
 
     for name, fn in CHECKS:
         try:
-            result = fn(cert)
+            result = fn(cert, v_matrix_proof) if fn is b4_signs_weights else fn(cert)
 
             if not isinstance(result, CheckResult):
                 result = CheckResult(bool(result),
@@ -517,9 +575,18 @@ def main():
     p.add_argument("--structural", action="store_true")
     p.add_argument("--full", action="store_true")
     p.add_argument("--skip-hash", action="store_true")
+    p.add_argument(
+        "--v-matrix-proof",
+        help="SHA-256-bound companion JSON with V_matrix and V_preconditioner",
+    )
     a = p.parse_args()
     if not (a.structural or a.full): p.error("choose --structural or --full")
-    sys.exit(0 if run(a.certificate, "structural" if a.structural else "full", a.skip_hash) else 1)
+    sys.exit(0 if run(
+        a.certificate,
+        "structural" if a.structural else "full",
+        a.skip_hash,
+        a.v_matrix_proof,
+    ) else 1)
 if __name__ == "__main__":
     main()
 
