@@ -389,6 +389,7 @@ def run(path, mode, skip):
         print("\nStructural checks:"); return structural(cert)
     print("\nAppendix B checks:")
     allp = True
+    all_verified = True
 
     for name, fn in CHECKS:
         try:
@@ -411,7 +412,11 @@ def run(path, mode, skip):
         print(f"  {status}: {name}{evidence}{detail}")
 
         allp = allp and result.passed
+        all_verified = all_verified and result.verified
 
+    if allp and not all_verified:
+        print("INCOMPLETE: one or more checks rely on input assertions rather than proof-bearing evidence.")
+        return False
     return allp
 def main():
     p = argparse.ArgumentParser()
