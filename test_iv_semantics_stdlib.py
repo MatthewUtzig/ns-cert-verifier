@@ -274,5 +274,52 @@ class IntervalSemanticsTests(unittest.TestCase):
         self.assertFalse(VERIFIER.b4_signs_weights(cert).passed)
 
 
+class IntervalMatrixInvertibilityTests(unittest.TestCase):
+    def test_identity_matrix_has_exact_neumann_certificate(self):
+        result = VERIFIER.check_interval_matrix_invertibility(
+            [["1", "0"], ["0", "1"]],
+            [["1", "0"], ["0", "1"]],
+        )
+        self.assertTrue(result.passed)
+        self.assertTrue(result.verified)
+
+    def test_diagonal_matrix_with_rational_preconditioner(self):
+        result = VERIFIER.check_interval_matrix_invertibility(
+            [["2", "0"], ["0", "3"]],
+            [["1/2", "0"], ["0", "1/3"]],
+        )
+        self.assertTrue(result.passed)
+        self.assertTrue(result.verified)
+
+    def test_small_interval_perturbation_is_certified(self):
+        result = VERIFIER.check_interval_matrix_invertibility(
+            [["[0.99,1.01]", "[0,0.005]"],
+             ["[-0.005,0.005]", "[0.99,1.01]"]],
+            [["1", "0"], ["0", "1"]],
+        )
+        self.assertTrue(result.passed)
+
+    def test_singular_matrix_fails_strict_neumann_bound(self):
+        result = VERIFIER.check_interval_matrix_invertibility(
+            [["1", "1"], ["1", "1"]],
+            [["1", "0"], ["0", "1"]],
+        )
+        self.assertFalse(result.passed)
+
+    def test_preconditioner_must_be_exact(self):
+        result = VERIFIER.check_interval_matrix_invertibility(
+            [["1"]],
+            [["[0.9,1.1]"]],
+        )
+        self.assertFalse(result.passed)
+
+    def test_matrix_shapes_must_match_and_be_square(self):
+        result = VERIFIER.check_interval_matrix_invertibility(
+            [["1", "0"]],
+            [["1", "0"]],
+        )
+        self.assertFalse(result.passed)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

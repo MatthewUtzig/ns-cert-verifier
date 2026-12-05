@@ -194,6 +194,13 @@ if HAVE_FLINT:
         def __rmul__(self, o):
             return self.__mul__(o)
 
+        def abs_upper(self):
+            """Return [0, M] with M >= sup_{x in self} |x|."""
+            left = abs(self.lo)
+            right = abs(self.hi)
+            upper = left.union(right).upper()
+            return Iv(0, upper)
+
         def sqrt(self):
             result = Iv(self.lo.sqrt().lower(), self.hi.sqrt().upper())
             if self._exact_bounds is not None:
@@ -311,6 +318,68 @@ def b4_adjoint_bounds(cert):
         if not (lhs <= at):
             print(f"    FAIL: adjoint j={j} ({norm}): {lhs} > {at}"); return CheckResult(False,"inequality verified by interval arithmetic",f"adjoint {j}")
     return CheckResult(True, "inequality verified by interval arithmetic", "adjoint bounds")
+def check_interval_matrix_invertibility(matrix_data, preconditioner_data):
+    """Prove an interval matrix is nonsingular using a Neumann residual.
+
+    For every matrix V enclosed by matrix_data, compute an outward enclosure
+    of E = I - R V, where R is an exact rational preconditioner. If the
+    induced infinity-norm bound ||E||_infinity is strictly below one, then
+    R V is invertible by the Neumann series, hence V is invertible.
+
+    This criterion is sufficient, not necessary; failure means only that this
+    particular preconditioner did not certify nonsingularity.
+    """
+    if not isinstance(matrix_data, list) or not isinstance(preconditioner_data, list):
+        return CheckResult(False, "interval matrix", "V_matrix and V_preconditioner must be arrays")
+    n = len(matrix_data)
+    if n == 0 or len(preconditioner_data) != n:
+        return CheckResult(False, "interval matrix", "matrix and preconditioner must be nonempty and square with equal size")
+    if any(not isinstance(row, list) or len(row) != n for row in matrix_data):
+        return CheckResult(False, "interval matrix", "V_matrix must be square")
+    if any(not isinstance(row, list) or len(row) != n for row in preconditioner_data):
+        return CheckResult(False, "interval matrix", "V_preconditioner must be square")
+
+    try:
+        V = [[arb(value) for value in row] for row in matrix_data]
+        R = [[arb(value) for value in row] for row in preconditioner_data]
+        for i in range(n):
+            for j in range(n):
+                if not R[i][j].same_exact_point(R[i][j]):
+                    return CheckResult(
+                        False,
+                        "interval matrix",
+                        f"preconditioner entry ({i},{j}) must be an exact rational point",
+                    )
+
+        row_bounds = []
+        for i in range(n):
+            row_sum = arb(0)
+            for j in range(n):
+                product = arb(0)
+                for k in range(n):
+                    product = product + R[i][k] * V[k][j]
+                residual = arb(1 if i == j else 0) - product
+                row_sum = row_sum + residual.abs_upper()
+            row_bounds.append(row_sum)
+
+        for i, row_sum in enumerate(row_bounds):
+            if not (row_sum < 1):
+                return CheckResult(
+                    False,
+                    "interval Neumann residual",
+                    f"row {i} residual sum is not proved < 1: {row_sum}",
+                )
+    except Exception as exc:
+        return CheckResult(False, "interval matrix", f"could not certify matrix residual: {exc}")
+
+    return CheckResult(
+        True,
+        "interval Neumann residual",
+        f"proved ||I - R V||_infinity < 1 for a {n}x{n} interval matrix; V is nonsingular",
+        verified=True,
+    )
+
+
 def b4_signs_weights(cert):
     w = arb(cert["w"])
     ws = arb(cert["w_star"])
