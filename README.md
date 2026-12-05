@@ -24,14 +24,13 @@ included in this repository.
 ## Interval arithmetic contract
 
 Iv uses outward-rounded Arb endpoints. It does not convert proof-critical
-values to Python floats. `provably_same_point` and `provably_disjoint`
-expose explicit proof predicates. `==` is true only when exact point equality
-is established. `!=` follows Python's logical complement of `==`; it does
-not prove disjointness. If enclosures overlap, equality may be unproved while
-`!=` is still true. Use `provably_disjoint` for a proof of separation or
-nonzero. Multiplication encloses all four endpoint products using Arb union,
-rather than Python min/max on possibly overlapping balls. Binary-float and
-boolean inputs are rejected.
+values to Python floats. `__eq__` compares the represented closed enclosures
+and is reflexive, including for non-point intervals. `same_exact_point`
+separately proves that both enclosures are the same exact singleton;
+`provably_disjoint` separately proves separation. `!=` is the logical
+complement of `==`, not a disjointness test. Multiplication encloses all four
+endpoint products using Arb union, rather than Python min/max on possibly
+overlapping balls. Binary-float and boolean inputs are rejected.
 
 The standard-library regression test test_iv_semantics_stdlib.py uses an exact
 Fraction interval model to test the wrapper contract without optional
@@ -80,7 +79,8 @@ MIT
 
 The verifier's `Iv` type represents a closed interval with outward-rounded Arb endpoints. Decimal and rational string inputs retain exact `Fraction` metadata where possible; binary floating-point inputs are rejected rather than silently treated as exact data.
 
-- `Iv.__eq__` returns true only when exact point equality is established. Overlapping non-point enclosures are not equal merely because their floating-point midpoints coincide.
+- `Iv.__eq__` compares the represented interval enclosures and is reflexive, including for non-point intervals.
+- `Iv.same_exact_point(other)` proves exact equality of singleton values and is used for the Appendix B `w = w_star` condition.
 - `Iv.__ne__` follows Python's complement-of-equality semantics. It is **not** a proof that two interval enclosures are disjoint.
 - Use `Iv.provably_disjoint(other)` when a proof of separation is required, including checks that a denominator or coefficient is nonzero.
 - Multiplication encloses all four endpoint products with Arb's outward-rounded hull operation; it never orders overlapping Arb balls with Python `min()` or `max()`.
