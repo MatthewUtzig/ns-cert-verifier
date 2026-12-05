@@ -132,3 +132,30 @@ def test_inequality_operator_is_complement_and_disjointness_is_explicit():
     separated = v.arb("[2,3]")
     assert separated != 1
     assert separated.provably_disjoint(1)
+
+
+
+def test_interval_abs_upper_encloses_both_endpoints():
+    x = v.Iv("[-2, 1]")
+    bound = x.abs_upper()
+    assert bound.lo <= 0
+    assert bound.hi >= 2
+    assert bound < 2.1
+
+
+def test_interval_matrix_neumann_certificate_with_arb():
+    result = v.check_interval_matrix_invertibility(
+        [["[0.99,1.01]", "[0,0.005]"],
+         ["[-0.005,0.005]", "[0.99,1.01]"]],
+        [["1", "0"], ["0", "1"]],
+    )
+    assert result.passed
+    assert result.verified
+
+
+def test_interval_matrix_neumann_rejects_singular_matrix_with_arb():
+    result = v.check_interval_matrix_invertibility(
+        [["1", "1"], ["1", "1"]],
+        [["1", "0"], ["0", "1"]],
+    )
+    assert not result.passed

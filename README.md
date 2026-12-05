@@ -99,3 +99,29 @@ status if any check remains input-asserted. In the current schema,
 inequalities are interval-checked, but the verifier does not yet prove matrix
 invertibility. The overall result must therefore be treated as incomplete.
 Structural mode checks schema shape only and is not a mathematical proof.
+
+
+## Proof-bearing interval-matrix invertibility
+
+For a future certificate, B4 may supply `V_matrix` (a square interval matrix)
+and `V_preconditioner` (a square exact-rational matrix). The verifier computes
+an outward enclosure of
+
+```
+E = I - R V
+```
+
+and checks the induced infinity-norm bound using interval absolute-value
+upper bounds:
+
+```
+max_i sum_j sup |E[i,j]| < 1.
+```
+
+This is a rigorous Neumann-series certificate: `R V = I - E` is invertible,
+so the square matrix `V` is invertible. The criterion is sufficient, not
+necessary; failure can mean only that the supplied preconditioner is not
+strong enough. The current schema retains the legacy `V_invertible` boolean
+as a required compatibility field; when both matrix fields are present, the
+interval-matrix proof supersedes that boolean. With only the boolean, B4
+remains `UNVERIFIED` and full verification exits nonzero.
