@@ -15,10 +15,11 @@ if HAVE_FLINT:
     class Iv:
         """Closed interval with outward-rounded Arb endpoints.
 
-        Equality proves equality of exact point values.  Inequality proves
-        disjointness; overlapping enclosures are deliberately undecidable.
-        This is a three-valued interval comparison contract, not Python's
-        usual logical complement between == and !=.
+        Equality proves equality of exact point values. Python's != is the
+        logical complement of == and does not prove disjointness. Proofs of
+        separation must call provably_disjoint. Overlapping enclosures can be
+        neither provably equal nor provably disjoint, even though != is true
+        when equality is unproved.
         """
         __slots__ = ("lo", "hi", "_exact_bounds")
 
@@ -139,10 +140,7 @@ if HAVE_FLINT:
                 return False
 
         def __ne__(self, o):
-            try:
-                return self.provably_disjoint(o)
-            except Exception:
-                return False
+            return not self.__eq__(o)
 
         def __add__(self, o):
             o = iv(o)

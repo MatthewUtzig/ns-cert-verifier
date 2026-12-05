@@ -22,12 +22,16 @@ validity is not itself a completed verification layer.
 
 ## Interval semantics
 
-The Iv wrapper follows a conservative three-valued contract:
+The Iv wrapper separates Python equality semantics from proof predicates:
 
 - x == y is true only when exact rational point inputs (or exact Arb point
   endpoints) prove the same singleton value.
-- x != y is true only when the two interval enclosures are disjoint.
-- Overlapping or undecidable enclosures return false for both predicates.
+- x != y is Python's logical complement of x == y. A true result means only
+  that equality was not proved; it is not a proof that the enclosures are
+  disjoint.
+- provably_disjoint(x, y) is true only when the two closed enclosures are
+  disjoint. Overlapping or undecidable enclosures return false for both
+  provably_same_point and provably_disjoint.
 - All input Arb balls are converted to outward lower/upper endpoints.
 - Addition and square root round outward; multiplication takes an Arb hull of
   all four endpoint products.

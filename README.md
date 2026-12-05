@@ -25,11 +25,13 @@ included in this repository.
 
 Iv uses outward-rounded Arb endpoints. It does not convert proof-critical
 values to Python floats. `provably_same_point` and `provably_disjoint`
-expose explicit proof predicates; `==` and `!=` are conservative wrappers.
-If two enclosures overlap, neither equality nor inequality is asserted.
-Multiplication encloses all four endpoint products using Arb union, rather
-than Python min/max on possibly overlapping balls. Binary-float and boolean
-inputs are rejected.
+expose explicit proof predicates. `==` is true only when exact point equality
+is established. `!=` follows Python's logical complement of `==`; it does
+not prove disjointness. If enclosures overlap, equality may be unproved while
+`!=` is still true. Use `provably_disjoint` for a proof of separation or
+nonzero. Multiplication encloses all four endpoint products using Arb union,
+rather than Python min/max on possibly overlapping balls. Binary-float and
+boolean inputs are rejected.
 
 The standard-library regression test test_iv_semantics_stdlib.py uses an exact
 Fraction interval model to test the wrapper contract without optional
@@ -41,6 +43,7 @@ integration tests.
 Install the pinned arithmetic dependency and test runner in an isolated
 environment, then run:
 
+    python -m pip install pytest python-flint==0.9.0
     python make_dummy_certificate.py
     python verify_certificate.py dummy_certificate.json --full --skip-hash
     python failure_probe.py dummy_certificate.json
