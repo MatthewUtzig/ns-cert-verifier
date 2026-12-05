@@ -103,10 +103,13 @@ class FakeArb:
                 other = FakeArb(other)
             except Exception:
                 return False
-        return self.lo == self.hi == other.lo == other.hi
+        return self.lo == other.lo and self.hi == other.hi
 
     def __ne__(self, other):
         return not self.__eq__(other)
+
+    def is_exact(self):
+        return self.lo == self.hi
 
     def __float__(self):
         return float((self.lo + self.hi) / 2)
@@ -132,11 +135,25 @@ with patch.dict(sys.modules, {"flint": fake_flint}):
 
 
 class IntervalSemanticsTests(unittest.TestCase):
-    def test_exact_decimal_point_equality_uses_rationals(self):
+    def test_exact_decimal_interval_equality_uses_rationals(self):
         a = VERIFIER.Iv("[0.78, 0.78]")
         b = VERIFIER.Iv("[0.780, 0.780]")
         self.assertTrue(a == b)
-        self.assertFalse(VERIFIER.Iv("[0.78, 0.79]") == VERIFIER.Iv("[0.78, 0.79]"))
+        self.assertTrue(VERIFIER.Iv("[0.78, 0.79]") == VERIFIER.Iv("[0.780, 0.790]"))
+        self.assertFalse(VERIFIER.Iv("[0.78, 0.79]").same_exact_point(
+            VERIFIER.Iv("[0.78, 0.79]")
+        ))
+
+    def test_interval_equality_is_reflexive_and_compares_enclosures(self):
+        a = VERIFIER.Iv(FakeArb(Fraction("1"), Fraction("0.1")))
+        b = VERIFIER.Iv(FakeArb(Fraction("1"), Fraction("0.1")))
+        narrower = VERIFIER.Iv("[0.95, 1.05]")
+        self.assertEqual(a, a)
+        self.assertEqual(a, b)
+        self.assertFalse(a != b)
+        self.assertNotEqual(a, narrower)
+        self.assertFalse(a.same_exact_point(b))
+        self.assertFalse(a.provably_disjoint(1))
 
     def test_distinct_high_precision_points_do_not_collapse_to_float(self):
         a = VERIFIER.Iv("1")
@@ -159,8 +176,8 @@ class IntervalSemanticsTests(unittest.TestCase):
         same_point = VERIFIER.Iv("1.0")
         overlap = VERIFIER.Iv("[0.9, 1.1]")
         separated = VERIFIER.Iv("[1.9, 2.1]")
-        self.assertTrue(point.provably_same_point(same_point))
-        self.assertFalse(overlap.provably_same_point(1))
+        self.assertTrue(point.same_exact_point(same_point))
+        self.assertFalse(overlap.same_exact_point(1))
         self.assertFalse(overlap.provably_disjoint(1))
         self.assertTrue(separated.provably_disjoint(1))
 

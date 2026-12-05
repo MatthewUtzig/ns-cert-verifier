@@ -55,9 +55,21 @@ def test_sqrt_nonpoint():
     assert c.hi >= arb(3)
 
 
-def test_exact_decimal_point_equality_uses_rational_inputs():
+def test_exact_decimal_interval_equality_uses_rational_inputs():
     assert v.Iv("[0.78, 0.78]") == v.Iv("[0.780, 0.780]")
-    assert not (v.Iv("[0.78, 0.79]") == v.Iv("[0.78, 0.79]"))
+    assert v.Iv("[0.78, 0.79]") == v.Iv("[0.780, 0.790]")
+    assert not v.Iv("[0.78, 0.79]").same_exact_point(v.Iv("[0.78, 0.79]"))
+
+
+def test_interval_equality_is_reflexive_and_compares_enclosures():
+    a = v.Iv(arb("1 +/- 0.1"))
+    b = v.Iv(arb("1 +/- 0.1"))
+    narrower = v.Iv("[0.95, 1.05]")
+    assert a == a
+    assert a == b
+    assert a != narrower
+    assert not a.same_exact_point(b)
+    assert not a.provably_disjoint(1)
 
 
 def test_distinct_high_precision_points_do_not_collapse_to_float():

@@ -119,14 +119,28 @@ if HAVE_FLINT:
             o = iv(o)
             return self.lo >= o.hi
 
-        def provably_same_point(self, o):
-            """Return True only when both enclosures prove the same singleton."""
+        def same_exact_point(self, o):
+            """Prove that both enclosures are the same exact singleton."""
             o = iv(o)
             if self._exact_bounds is not None and o._exact_bounds is not None:
                 a, b = self._exact_bounds
                 c, d = o._exact_bounds
                 return a == b and c == d and a == c
-            return self.lo == self.hi and o.lo == o.hi and self.lo == o.lo
+
+            # Fail closed unless both endpoint balls are exact points.
+            return (
+                self.lo.is_exact()
+                and self.hi.is_exact()
+                and o.lo.is_exact()
+                and o.hi.is_exact()
+                and self.lo == self.hi
+                and o.lo == o.hi
+                and self.lo == o.lo
+            )
+
+        def provably_same_point(self, o):
+            """Backward-compatible alias for same_exact_point."""
+            return self.same_exact_point(o)
 
         def provably_disjoint(self, o):
             """Return True only when the two closed enclosures are disjoint."""
@@ -134,10 +148,19 @@ if HAVE_FLINT:
             return self.hi < o.lo or o.hi < self.lo
 
         def __eq__(self, o):
+            """Compare represented closed enclosures, not point-equality proofs."""
             try:
-                return self.provably_same_point(o)
+                o = iv(o)
             except Exception:
                 return False
+
+            if self._exact_bounds is not None and o._exact_bounds is not None:
+                return self._exact_bounds == o._exact_bounds
+
+            # Arb equality compares the represented endpoint balls. This is
+            # reflexive for non-point enclosures and does not confuse overlap
+            # with equality.
+            return self.lo == o.lo and self.hi == o.hi
 
         def __ne__(self, o):
             return not self.__eq__(o)
@@ -292,8 +315,8 @@ def b4_signs_weights(cert):
     w = arb(cert["w"])
     ws = arb(cert["w_star"])
 
-    if not w.provably_same_point(ws):
-        print(f"    FAIL: w={w} is not provably the same point as w*={ws}")
+    if not w.same_exact_point(ws):
+        print(f"    FAIL: w={w} is not provably the same exact point as w*={ws}")
         return CheckResult(False,
                           "inequality verified by interval arithmetic",
                           "w == w_star")
