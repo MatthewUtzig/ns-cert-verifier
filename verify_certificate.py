@@ -177,6 +177,18 @@ if HAVE_FLINT:
         def __radd__(self, o):
             return self.__add__(o)
 
+        def __sub__(self, o):
+            o = iv(o)
+            result = Iv((self.lo - o.hi).lower(), (self.hi - o.lo).upper())
+            if self._exact_bounds is not None and o._exact_bounds is not None:
+                a, b = self._exact_bounds
+                c, d = o._exact_bounds
+                result._exact_bounds = (a - d, b - c)
+            return result
+
+        def __rsub__(self, o):
+            return iv(o).__sub__(self)
+
         def __mul__(self, o):
             o = iv(o)
             products = [self.lo * o.lo, self.lo * o.hi, self.hi * o.lo, self.hi * o.hi]
@@ -227,6 +239,7 @@ class CheckResult:
     passed: bool
     evidence: str = ""
     detail: str = ""
+    verified: bool = True
     def __bool__(self):
         return self.passed
 
@@ -252,13 +265,13 @@ def b1_symmetry(cert):
     types = [g.get("type") for g in cert.get("Gamma", [])]
     if "R_pi_over_kappa" not in types or "R_star" not in types:
         print(f"    FAIL: Gamma={types} missing generators"); return False
-    return CheckResult(True, "symmetry verified", "Gamma generators present")
+    return CheckResult(True, "structural assertion", "Gamma generators present", verified=False)
 def b1_field_form(cert):
     req = ["W_a_alpha","W_r","F_a_alpha","xi","e","psi","b"]
     missing = [n for n in req if n not in cert.get("fields", {})]
     if missing:
         print(f"    FAIL: missing fields {missing}"); return False
-    return CheckResult(True, "field form verified", "required fields present")
+    return CheckResult(True, "structural assertion", "required fields present", verified=False)
 def b2_multiplier(cert):
     M = arb(cert.get("M", "0"))
     if not (M > 0):
@@ -267,7 +280,7 @@ def b2_multiplier(cert):
         Mv = arb(cert["multiplier_min"])
         if not (Mv > 0):
             print(f"    FAIL: multiplier_min={Mv} <= 0"); return False
-    return CheckResult(True, "multiplier relation verified", "multiplier bounds")
+    return CheckResult(True, "input bounds present", "multiplier bounds", verified=False)
 def b3_cell_bounds(cert):
     cells = cert.get("cells", [])
     if not cells:
@@ -276,7 +289,7 @@ def b3_cell_bounds(cert):
         lo, val, hi = arb(c["lower"]), arb(c["value"]), arb(c["upper"])
         if not (lo <= val <= hi):
             print(f"    FAIL: cell {i}: {lo}<={val}<={hi}"); return False
-    return CheckResult(True, "interval bounds verified", "all cells")
+    return CheckResult(True, "interval enclosure only", "all cells; model relation not verified", verified=False)
 def b3_tree_condition(cert):
     t = cert.get("tree", {})
 
@@ -289,7 +302,7 @@ def b3_tree_condition(cert):
             print(f"    FAIL: node {i} missing N_matrix")
             return CheckResult(False, "missing required field", f"node[{i}].N_matrix")
 
-    return CheckResult(True, "field present", "N_matrix on every node")
+    return CheckResult(True, "structural assertion", "N_matrix on every node", verified=False)
 def b4_norm_bounds(cert):
     cw = arb(cert["c_w"]); ws = arb(cert["w_star"])
     sws = ws.sqrt(); s2ws = (arb(2)*ws).sqrt()
@@ -307,17 +320,20 @@ def b4_norm_bounds(cert):
     l3 = cw*n20 + n0*s2ws + two3*n31*s2ws + n1*s2ws
     if not (l3 <= cpp):
         print(f"    FAIL: (B.48c) {l3} > {cpp}"); return CheckResult(False,"inequality verified by interval arithmetic","B.48c")
-    return CheckResult(True, "inequality verified by interval arithmetic", "B.48a-B.48c")
+    return CheckResult(True, "inequality verified by interval arithmetic", "B.48a-B.48c", verified=True)
 def b4_adjoint_bounds(cert):
     ws = arb(cert["w_star"]); cw = arb(cert["c_w"])
     sws = ws.sqrt(); two3 = arb(2)*arb(3).sqrt()
     for j, d in enumerate(cert.get("adjoint_fields", [])):
         np = arb(d["n_psi"]); at = arb(d["a_tilde_j"])
         norm = d.get("norm", "L3")
+        if norm not in ("L3", "L2"):
+            print(f"    FAIL: adjoint j={j}: unsupported norm label {norm!r}")
+            return CheckResult(False, "invalid norm label", f"adjoint {j}: {norm!r}")
         lhs = two3*ws*np if norm == "L3" else cw*sws*np
         if not (lhs <= at):
             print(f"    FAIL: adjoint j={j} ({norm}): {lhs} > {at}"); return CheckResult(False,"inequality verified by interval arithmetic",f"adjoint {j}")
-    return CheckResult(True, "inequality verified by interval arithmetic", "adjoint bounds")
+    return CheckResult(True, "inequality verified by interval arithmetic", "adjoint bounds", verified=True)
 def check_interval_matrix_invertibility(matrix_data, preconditioner_data):
     """Prove an interval matrix is nonsingular using a Neumann residual.
 
@@ -429,7 +445,8 @@ def b4_signs_weights(cert):
     return CheckResult(
         True,
         "asserted by input + inequalities verified by interval arithmetic",
-        "V_invertible + S bounds"
+        "V_invertible + S bounds",
+        verified=False,
     )
 CHECKS = [
     ("B1 symmetry", b1_symmetry),
@@ -450,9 +467,14 @@ def structural(cert):
         p = k in cert
         print(f"  {'PASS' if p else 'FAIL'}: key '{k}'"); ok = ok and p
     return ok
-def run(path, mode, skip):
-    if not check_hash(path, skip): return False
-    with open(path) as f: cert = json.load(f)
+def load_certificate(path):
+    with open(path) as f:
+        return json.load(f)
+
+
+def run(path, mode="full", skip_hash=False):
+    if not check_hash(path, skip_hash): return False
+    cert = load_certificate(path)
     setup_precision()
     if mode == "structural":
         print("\nStructural checks:"); return structural(cert)
@@ -467,14 +489,16 @@ def run(path, mode, skip):
             if not isinstance(result, CheckResult):
                 result = CheckResult(bool(result),
                                      "legacy Boolean",
-                                     "")
+                                     "",
+                                     verified=False)
 
         except Exception as e:
             print(f"  FAIL: {name}: {e}")
             allp = False
             continue
 
-        status = "PASS" if result.passed else "FAIL"
+        status = ("FAIL" if not result.passed else
+                  ("PASS" if result.verified else "UNVERIFIED"))
         evidence = f" [{result.evidence}]" if result.evidence else ""
         detail = f" ({result.detail})" if result.detail else ""
 

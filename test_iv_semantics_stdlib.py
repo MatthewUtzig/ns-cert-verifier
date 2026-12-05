@@ -55,6 +55,20 @@ class FakeArb:
         other = FakeArb(other)
         return self.from_bounds(self.lo + other.lo, self.hi + other.hi)
 
+    def __sub__(self, other):
+        other = FakeArb(other)
+        return self.from_bounds(self.lo - other.hi, self.hi - other.lo)
+
+    def __abs__(self):
+        if self.lo <= 0 <= self.hi:
+            return self.from_bounds(Fraction(0), max(abs(self.lo), abs(self.hi)))
+        values = (abs(self.lo), abs(self.hi))
+        return self.from_bounds(min(values), max(values))
+
+    def abs_upper(self):
+        bound = max(abs(self.lo), abs(self.hi))
+        return self.from_bounds(bound, bound)
+
     def __mul__(self, other):
         other = FakeArb(other)
         products = (
@@ -272,6 +286,57 @@ class IntervalSemanticsTests(unittest.TestCase):
             "S": {"0": "[0.35, 0.37]"},
         }
         self.assertFalse(VERIFIER.b4_signs_weights(cert).passed)
+
+
+    def test_check_result_defaults_to_proof_bearing(self):
+        result = VERIFIER.CheckResult(True, "interval arithmetic", "test")
+        self.assertTrue(result.passed)
+        self.assertTrue(result.verified)
+
+    def test_b4_norm_bounds_are_proof_bearing(self):
+        cert = {
+            "c_w": "1", "w_star": "1",
+            "n_inf_0": "0", "n_2_0": "0", "n_inf_1": "0",
+            "n_3_1": "0", "n_3_r": "0", "s_minus": "0",
+            "c_r": "1", "c_prime_3": "1", "c_dprime_3": "1",
+        }
+        result = VERIFIER.b4_norm_bounds(cert)
+        self.assertTrue(result.passed, result.detail)
+        self.assertTrue(result.verified)
+
+    def test_adjoint_bounds_accept_only_documented_norm_labels(self):
+        cert = {
+            "w_star": "1",
+            "c_w": "1",
+            "adjoint_fields": [
+                {"n_psi": "1", "a_tilde_j": "4", "norm": "L3"},
+                {"n_psi": "1", "a_tilde_j": "2", "norm": "L2"},
+            ],
+        }
+        result = VERIFIER.b4_adjoint_bounds(cert)
+        self.assertTrue(result.passed, result.detail)
+        self.assertTrue(result.verified)
+
+    def test_signs_weights_input_invertibility_is_unverified(self):
+        cert = {
+            "w": "1", "w_star": "1", "omega": "1", "M": "1",
+            "d_j": ["1"], "V_invertible": True, "S_max": "1",
+            "S": {"0": "1"},
+        }
+        result = VERIFIER.b4_signs_weights(cert)
+        self.assertTrue(result.passed, result.detail)
+        self.assertFalse(result.verified)
+
+    def test_adjoint_bounds_reject_unknown_norm_label(self):
+        cert = {
+            "w_star": "1",
+            "c_w": "1",
+            "adjoint_fields": [{"n_psi": "0", "a_tilde_j": "1", "norm": "L4"}],
+        }
+        result = VERIFIER.b4_adjoint_bounds(cert)
+        self.assertFalse(result.passed)
+        self.assertEqual(result.evidence, "invalid norm label")
+
 
 
 class IntervalMatrixInvertibilityTests(unittest.TestCase):
