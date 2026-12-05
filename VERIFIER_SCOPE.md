@@ -69,3 +69,8 @@ Navier–Stokes breakdown theorem require separate verification.
 
 No conclusion that the unforced blow-up claim is true or false follows from
 this partial verifier audit.
+
+
+## Proof-status contract
+
+Each `CheckResult` distinguishes `passed` from `verified`. `passed` records whether the implemented predicate holds; `verified` records whether the predicate was established by an actual interval/exact-arithmetic check rather than by schema presence or a certificate-supplied assertion. Structural checks, legacy Boolean checks, and the `V_invertible` input assertion remain unverified. Full verification succeeds only when every required check passes and every result is proof-bearing. The adjoint norm tag is restricted to the documented `L3` and `L2` cases; unknown labels fail closed.
