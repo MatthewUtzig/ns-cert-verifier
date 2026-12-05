@@ -87,3 +87,15 @@ The verifier's `Iv` type represents a closed interval with outward-rounded Arb e
 - Exact rational metadata is propagated through addition and multiplication when both operands have exact rational bounds.
 
 These safeguards address interval arithmetic semantics only. They do not substitute for the missing full numerical certificate or establish that the paper's complete certificate has been independently reproduced.
+
+
+## Full-verification status
+
+A numerical check can pass while still depending on a fact asserted by the
+certificate input rather than proved by interval arithmetic. Such a result is
+reported as `UNVERIFIED`, not `PASS`. Full verification returns a nonzero
+status if any check remains input-asserted. In the current schema,
+`V_invertible` is such an assertion: the associated sign and weight
+inequalities are interval-checked, but the verifier does not yet prove matrix
+invertibility. The overall result must therefore be treated as incomplete.
+Structural mode checks schema shape only and is not a mathematical proof.
