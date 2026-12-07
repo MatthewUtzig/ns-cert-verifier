@@ -98,6 +98,9 @@ reported as `UNVERIFIED`, not `PASS`. The result type carries an explicit
 `verified` flag, and the full runner prints `PASS`, `UNVERIFIED`, or
 `FAIL` accordingly. Full verification returns a nonzero status if any
 successful check is still input-asserted or has incomplete coverage.
+The runner reads the certificate into one byte snapshot, hashes that snapshot,
+and parses those same bytes, avoiding a hash/parse time-of-check-to-time-of-use
+gap. Full mode also fails closed if no Appendix B checks are registered.
 
 The current implementation deliberately marks symmetry/field-presence,
 multiplier, cell-coverage, tree, and adjoint-list checks as `UNVERIFIED`.

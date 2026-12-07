@@ -248,18 +248,39 @@ class CheckResult:
         return self.passed
 
 
-def sha256_file(p):
-    h = hashlib.sha256()
-    with open(p,"rb") as f:
-        for c in iter(lambda: f.read(65536), b""): h.update(c)
-    return h.hexdigest()
-def check_hash(p, skip=False):
+def read_certificate_bytes(p):
+    """Read once so the bytes hashed are exactly the bytes later parsed."""
+    with open(p, "rb") as f:
+        return f.read()
+
+
+def check_hash_bytes(data, skip=False):
+    if not isinstance(data, (bytes, bytearray)):
+        print("FAIL: certificate payload must be bytes")
+        return False
     if skip:
-        print("WARN: hash check skipped (test mode)"); return True
-    a = sha256_file(p)
-    if a != EXPECTED_HASH:
-        print(f"FAIL: hash mismatch\n  expected {EXPECTED_HASH}\n  actual {a}"); return False
-    print("PASS: hash matches published value"); return True
+        print("WARN: hash check skipped (test mode)")
+        return True
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != EXPECTED_HASH:
+        print(f"FAIL: hash mismatch\n  expected {EXPECTED_HASH}\n  actual {actual}")
+        return False
+    print("PASS: hash matches published value")
+    return True
+
+
+def sha256_file(p):
+    return hashlib.sha256(read_certificate_bytes(p)).hexdigest()
+
+
+def check_hash(p, skip=False):
+    """Compatibility wrapper; run() uses one-read byte binding directly."""
+    try:
+        data = read_certificate_bytes(p)
+    except Exception as exc:
+        print(f"FAIL: could not read certificate: {exc}")
+        return False
+    return check_hash_bytes(data, skip)
 def setup_precision():
     if HAVE_FLINT: ctx.prec = 128
 def b1_symmetry(cert):
@@ -484,10 +505,13 @@ def structural(cert):
         p = k in cert
         print(f"  {'PASS' if p else 'FAIL'}: key '{k}'"); ok = ok and p
     return ok
-def load_certificate(path):
-    """Load the JSON certificate after the caller has checked its byte hash."""
-    with open(path, encoding="utf-8") as f:
-        cert = json.load(f)
+def load_certificate(source):
+    """Parse already-hashed bytes, or load a path for compatibility."""
+    if isinstance(source, (bytes, bytearray)):
+        cert = json.loads(bytes(source).decode("utf-8"))
+    else:
+        with open(source, encoding="utf-8") as f:
+            cert = json.load(f)
     if not isinstance(cert, dict):
         raise ValueError("certificate root must be a JSON object")
     return cert
@@ -498,10 +522,16 @@ def run(path, mode="full", skip=False, *, skip_hash=None):
     # used by the test harness.
     if skip_hash is not None:
         skip = skip_hash
-    if not check_hash(path, skip):
+    try:
+        payload = read_certificate_bytes(path)
+    except Exception as exc:
+        print(f"FAIL: could not read certificate: {exc}")
+        return False
+    if not check_hash_bytes(payload, skip):
         return False
     try:
-        cert = load_certificate(path)
+        # Parse the exact immutable byte string whose digest was just checked.
+        cert = load_certificate(payload)
     except Exception as exc:
         print(f"FAIL: could not load certificate: {exc}")
         return False
@@ -513,6 +543,9 @@ def run(path, mode="full", skip=False, *, skip_hash=None):
 
     if mode != "full":
         raise ValueError(f"unknown verification mode: {mode}")
+    if not CHECKS:
+        print("FAIL: no Appendix B verification checks are registered")
+        return False
 
     print("\\nAppendix B checks:")
     all_passed = True

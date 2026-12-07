@@ -36,6 +36,9 @@ The Iv wrapper separates Python equality semantics from proof predicates:
 - Addition, subtraction and square root round outward; multiplication takes
   an Arb hull of all four endpoint products.
 - Python floats and booleans are rejected as proof-critical numeric inputs.
+- The full runner hashes and parses the same byte snapshot, avoiding a
+  hash/parse time-of-check-to-time-of-use gap.
+- Full mode fails closed if the Appendix B check registry is empty.
 
 This deliberately prefers a false negative to accepting an unproved equality
 or nonzero condition.
