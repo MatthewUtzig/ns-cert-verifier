@@ -140,7 +140,8 @@ def test_interval_abs_upper_encloses_both_endpoints():
     bound = x.abs_upper()
     assert bound.lo <= 0
     assert bound.hi >= 2
-    assert bound < 2.1
+    # Keep proof-critical input exact; Iv intentionally rejects binary floats.
+    assert bound < "2.1"
 
 
 def test_interval_matrix_neumann_certificate_with_arb():

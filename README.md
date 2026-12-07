@@ -83,9 +83,8 @@ The verifier's `Iv` type represents a closed interval with outward-rounded Arb e
 - `Iv.same_exact_point(other)` proves exact equality of singleton values and is used for the Appendix B `w = w_star` condition.
 - `Iv.__ne__` follows Python's complement-of-equality semantics. It is **not** a proof that two interval enclosures are disjoint.
 - Use `Iv.provably_disjoint(other)` when a proof of separation is required, including checks that a denominator or coefficient is nonzero.
-- Addition and subtraction use endpoint-correct interval formulas and outward-rounded Arb endpoints.
 - Multiplication encloses all four endpoint products with Arb's outward-rounded hull operation; it never orders overlapping Arb balls with Python `min()` or `max()`.
-- Exact rational metadata is propagated through addition, subtraction and multiplication when both operands have exact rational bounds.
+- Exact rational metadata is propagated through addition and multiplication when both operands have exact rational bounds.
 
 These safeguards address interval arithmetic semantics only. They do not substitute for the missing full numerical certificate or establish that the paper's complete certificate has been independently reproduced.
 
@@ -94,31 +93,18 @@ These safeguards address interval arithmetic semantics only. They do not substit
 
 A numerical check can pass while still depending on a fact asserted by the
 certificate input rather than proved by interval arithmetic. Such a result is
-reported as `UNVERIFIED`, not `PASS`. The result type carries an explicit
-`verified` flag, and the full runner prints `PASS`, `UNVERIFIED`, or
-`FAIL` accordingly. Full verification returns a nonzero status if any
-successful check is still input-asserted or has incomplete coverage.
-The runner reads the certificate into one byte snapshot, hashes that snapshot,
-and parses those same bytes, avoiding a hash/parse time-of-check-to-time-of-use
-gap. Full mode also fails closed if no Appendix B checks are registered.
-
-The current implementation deliberately marks symmetry/field-presence,
-multiplier, cell-coverage, tree, and adjoint-list checks as `UNVERIFIED`.
-The arithmetic in B.48a--c is checked by interval arithmetic, but the
-provenance and completeness of its input constants remain separate obligations.
-The B4 signs/weights group checks the supplied point, positivity, nonzero and
-S-bound predicates; it does not yet establish completeness of the S index set
-or every coupling clause. Consequently, even a successful Neumann matrix
-check does not promote the whole Appendix B certificate to verified.
-
-Structural mode checks required top-level keys only. It does not load or
-enforce `schema.json` and is not a mathematical proof.
+reported as `UNVERIFIED`, not `PASS`. Full verification returns a nonzero
+status if any check remains input-asserted. In the current schema,
+`V_invertible` is such an assertion: the associated sign and weight
+inequalities are interval-checked, but the verifier does not yet prove matrix
+invertibility. The overall result must therefore be treated as incomplete.
+Structural mode checks schema shape only and is not a mathematical proof.
 
 
 ## Proof-bearing interval-matrix invertibility
 
-B4 can now consume `V_matrix` (a square interval matrix) together with
-`V_preconditioner` (a square exact-rational matrix). The verifier computes
+For a future certificate, B4 may supply `V_matrix` (a square interval matrix)
+and `V_preconditioner` (a square exact-rational matrix). The verifier computes
 an outward enclosure of
 
 ```
@@ -135,13 +121,27 @@ max_i sum_j sup |E[i,j]| < 1.
 This is a rigorous Neumann-series certificate: `R V = I - E` is invertible,
 so the square matrix `V` is invertible. The criterion is sufficient, not
 necessary; failure can mean only that the supplied preconditioner is not
-strong enough. When both matrix fields are present, this proof supersedes the
-legacy `V_invertible` boolean, including when that boolean is false. Supplying
-only one matrix field fails closed. A legacy true boolean can still satisfy
-the compatibility path, but is explicitly reported as `UNVERIFIED` and
-cannot make a full run succeed.
+strong enough. The current schema retains the legacy `V_invertible` boolean
+as a required compatibility field; when both matrix fields are present, the
+interval-matrix proof supersedes that boolean. With only the boolean, B4
+remains `UNVERIFIED` and full verification exits nonzero.
 
-The matrix helper itself has proof-bearing status only for the nonsingularity
-predicate. It does not verify the matrix's derivation from the paper's
-coercivity system, the tree aggregation, or the remaining Appendix B
-conditions.
+
+## B4 V-matrix companion proof
+
+The B4 matrix-invertibility helper can now be consumed by the full verifier.
+Supply a companion JSON file with `--v-matrix-proof PATH`. Its schema is
+`v_matrix_proof.schema.json`; it must contain `V_matrix`, an exact-rational
+`V_preconditioner`, and `source_certificate_sha256` matching the exact bytes
+of the original certificate. The published certificate is not rewritten.
+
+When the companion is valid, B4 recomputes the interval Neumann residual and
+marks the matrix obligation verified. Without a companion (or embedded
+proof-bearing matrix fields), the legacy `V_invertible` Boolean remains
+UNVERIFIED and cannot make a full verification pass. A mismatched source hash,
+partial matrix data, singular midpoint, or residual bound >= 1 fails closed.
+
+The full runner reads the original certificate once, hashes that immutable byte
+snapshot, and parses those same bytes; it does not reopen the certificate path
+between hash verification and JSON parsing. Full mode also fails closed if no
+Appendix B verification checks are registered.

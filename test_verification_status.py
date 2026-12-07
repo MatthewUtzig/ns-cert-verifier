@@ -3,6 +3,7 @@
 import contextlib
 import hashlib
 import io
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -14,11 +15,13 @@ class VerificationStatusTests(unittest.TestCase):
     def _run_with(self, result):
         output = io.StringIO()
         fake_check = lambda cert: result
-        with patch.object(verifier, "read_certificate_bytes", return_value=b"{}"):
+        with tempfile.TemporaryDirectory() as directory:
+            certificate = Path(directory) / "certificate.json"
+            certificate.write_text("{}", encoding="utf-8")
             with patch.object(verifier, "load_certificate", return_value={}):
                 with patch.object(verifier, "CHECKS", [("synthetic check", fake_check)]):
                     with contextlib.redirect_stdout(output):
-                        ok = verifier.run(Path("unused-certificate.json"), skip_hash=True)
+                        ok = verifier.run(certificate, skip_hash=True)
         return ok, output.getvalue()
 
     def test_verified_checks_return_success(self):

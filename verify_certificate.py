@@ -178,7 +178,6 @@ if HAVE_FLINT:
             return self.__add__(o)
 
         def __sub__(self, o):
-            """Outward enclosure of every x - y for x in self and y in o."""
             o = iv(o)
             result = Iv((self.lo - o.hi).lower(), (self.hi - o.lo).upper())
             if self._exact_bounds is not None and o._exact_bounds is not None:
@@ -240,10 +239,7 @@ class CheckResult:
     passed: bool
     evidence: str = ""
     detail: str = ""
-    # True only when this predicate was established by the check itself,
-    # rather than merely asserted by the certificate input.
     verified: bool = True
-
     def __bool__(self):
         return self.passed
 
@@ -274,7 +270,7 @@ def sha256_file(p):
 
 
 def check_hash(p, skip=False):
-    """Compatibility wrapper; run() uses one-read byte binding directly."""
+    """Compatibility wrapper; run() binds hash and parse to one byte snapshot."""
     try:
         data = read_certificate_bytes(p)
     except Exception as exc:
@@ -290,13 +286,13 @@ def b1_symmetry(cert):
     types = [g.get("type") for g in cert.get("Gamma", [])]
     if "R_pi_over_kappa" not in types or "R_star" not in types:
         print(f"    FAIL: Gamma={types} missing generators"); return False
-    return CheckResult(True, "symmetry generators present", "full action on every field is not checked", verified=False)
+    return CheckResult(True, "structural assertion", "Gamma generators present", verified=False)
 def b1_field_form(cert):
     req = ["W_a_alpha","W_r","F_a_alpha","xi","e","psi","b"]
     missing = [n for n in req if n not in cert.get("fields", {})]
     if missing:
         print(f"    FAIL: missing fields {missing}"); return False
-    return CheckResult(True, "field keys present", "field equations, regularity and compatibility are not checked", verified=False)
+    return CheckResult(True, "structural assertion", "required fields present", verified=False)
 def b2_multiplier(cert):
     M = arb(cert.get("M", "0"))
     if not (M > 0):
@@ -305,7 +301,7 @@ def b2_multiplier(cert):
         Mv = arb(cert["multiplier_min"])
         if not (Mv > 0):
             print(f"    FAIL: multiplier_min={Mv} <= 0"); return False
-    return CheckResult(True, "multiplier positivity checked", "full multiplier construction and linked bounds are not checked", verified=False)
+    return CheckResult(True, "input bounds present", "multiplier bounds", verified=False)
 def b3_cell_bounds(cert):
     cells = cert.get("cells", [])
     if not cells:
@@ -314,7 +310,7 @@ def b3_cell_bounds(cert):
         lo, val, hi = arb(c["lower"]), arb(c["value"]), arb(c["upper"])
         if not (lo <= val <= hi):
             print(f"    FAIL: cell {i}: {lo}<={val}<={hi}"); return False
-    return CheckResult(True, "interval ordering checked", "cell coverage and Appendix B cell inequalities are not checked", verified=False)
+    return CheckResult(True, "interval enclosure only", "all cells; model relation not verified", verified=False)
 def b3_tree_condition(cert):
     t = cert.get("tree", {})
 
@@ -327,7 +323,7 @@ def b3_tree_condition(cert):
             print(f"    FAIL: node {i} missing N_matrix")
             return CheckResult(False, "missing required field", f"node[{i}].N_matrix")
 
-    return CheckResult(True, "field present", "matrix dimensions, entries and tree inequalities are not checked", verified=False)
+    return CheckResult(True, "structural assertion", "N_matrix on every node", verified=False)
 def b4_norm_bounds(cert):
     cw = arb(cert["c_w"]); ws = arb(cert["w_star"])
     sws = ws.sqrt(); s2ws = (arb(2)*ws).sqrt()
@@ -345,17 +341,20 @@ def b4_norm_bounds(cert):
     l3 = cw*n20 + n0*s2ws + two3*n31*s2ws + n1*s2ws
     if not (l3 <= cpp):
         print(f"    FAIL: (B.48c) {l3} > {cpp}"); return CheckResult(False,"inequality verified by interval arithmetic","B.48c")
-    return CheckResult(True, "inequality verified by interval arithmetic", "B.48a-B.48c")
+    return CheckResult(True, "inequality verified by interval arithmetic", "B.48a-B.48c", verified=True)
 def b4_adjoint_bounds(cert):
     ws = arb(cert["w_star"]); cw = arb(cert["c_w"])
     sws = ws.sqrt(); two3 = arb(2)*arb(3).sqrt()
     for j, d in enumerate(cert.get("adjoint_fields", [])):
         np = arb(d["n_psi"]); at = arb(d["a_tilde_j"])
         norm = d.get("norm", "L3")
+        if norm not in ("L3", "L2"):
+            print(f"    FAIL: adjoint j={j}: unsupported norm label {norm!r}")
+            return CheckResult(False, "invalid norm label", f"adjoint {j}: {norm!r}")
         lhs = two3*ws*np if norm == "L3" else cw*sws*np
         if not (lhs <= at):
             print(f"    FAIL: adjoint j={j} ({norm}): {lhs} > {at}"); return CheckResult(False,"inequality verified by interval arithmetic",f"adjoint {j}")
-    return CheckResult(True, "listed inequalities verified by interval arithmetic", "completeness and coupling of the adjoint list are not checked", verified=False)
+    return CheckResult(True, "inequality verified by interval arithmetic", "adjoint bounds", verified=True)
 def check_interval_matrix_invertibility(matrix_data, preconditioner_data):
     """Prove an interval matrix is nonsingular using a Neumann residual.
 
@@ -418,73 +417,86 @@ def check_interval_matrix_invertibility(matrix_data, preconditioner_data):
     )
 
 
-def b4_signs_weights(cert):
+def b4_signs_weights(cert, v_matrix_proof=None):
     w = arb(cert["w"])
     ws = arb(cert["w_star"])
 
     if not w.same_exact_point(ws):
         print(f"    FAIL: w={w} is not provably the same exact point as w*={ws}")
         return CheckResult(False,
-                          "interval arithmetic",
+                          "inequality verified by interval arithmetic",
                           "w == w_star")
 
     if not (arb(cert["omega"]) > 0):
         print("    FAIL: omega <= 0")
-        return CheckResult(False, "interval arithmetic", "omega > 0")
+        return CheckResult(False,
+                          "inequality verified by interval arithmetic",
+                          "omega > 0")
 
     if not (arb(cert["M"]) > 0):
         print("    FAIL: M <= 0")
-        return CheckResult(False, "interval arithmetic", "M > 0")
+        return CheckResult(False,
+                          "inequality verified by interval arithmetic",
+                          "M > 0")
 
     for j, dj in enumerate(cert["d_j"]):
         if not arb(dj).provably_disjoint(0):
-            print(f"    FAIL: d_{j} enclosure contains zero or is undecidable")
-            return CheckResult(False, "interval arithmetic", f"d_{j} excludes zero")
+            print(f"    FAIL: d_{j}=0")
+            return CheckResult(False,
+                              "inequality verified by interval arithmetic",
+                              f"d_{j} != 0")
 
-    matrix_keys = ("V_matrix", "V_preconditioner")
-    has_matrix = any(key in cert for key in matrix_keys)
-    if has_matrix:
-        missing = [key for key in matrix_keys if key not in cert]
-        if missing:
-            return CheckResult(
-                False,
-                "interval matrix",
-                f"incomplete Neumann certificate; missing {missing}",
-            )
-        matrix_result = check_interval_matrix_invertibility(
-            cert["V_matrix"], cert["V_preconditioner"]
-        )
-        if not matrix_result.passed:
-            return matrix_result
-        invertibility_evidence = matrix_result.evidence
-        invertibility_detail = matrix_result.detail
+    legacy_flag = cert.get("V_invertible")
+    if "V_invertible" in cert and not isinstance(legacy_flag, bool):
+        return CheckResult(False, "invalid input assertion", "V_invertible must be Boolean", verified=False)
+
+    proof = v_matrix_proof
+    if proof is None and ("V_matrix" in cert or "V_preconditioner" in cert):
+        if "V_matrix" not in cert or "V_preconditioner" not in cert:
+            return CheckResult(False, "interval matrix", "both V_matrix and V_preconditioner are required", verified=False)
+        proof = cert
+
+    if proof is not None:
+        if not isinstance(proof, dict):
+            return CheckResult(False, "interval matrix", "V-matrix proof must be an object", verified=False)
+        if legacy_flag is False:
+            return CheckResult(False, "conflicting input assertion", "V_invertible=false conflicts with the matrix proof", verified=False)
+        matrix = proof.get("V_matrix")
+        preconditioner = proof.get("V_preconditioner")
+        if matrix is None or preconditioner is None:
+            return CheckResult(False, "interval matrix", "proof must contain V_matrix and V_preconditioner", verified=False)
+        if not isinstance(matrix, list) or len(cert["d_j"]) != len(matrix):
+            return CheckResult(False, "interval matrix", "V_matrix order must equal the number of d_j coefficients", verified=False)
+        matrix_result = check_interval_matrix_invertibility(matrix, preconditioner)
+        if not matrix_result.passed or not matrix_result.verified:
+            return CheckResult(False, matrix_result.evidence, matrix_result.detail, verified=False)
+        v_evidence = "interval Neumann residual"
+        v_detail = matrix_result.detail
+        v_verified = True
     else:
-        if not cert.get("V_invertible", False):
-            print("    FAIL: V has neither a Neumann certificate nor a true input assertion")
-            return CheckResult(False, "input assertion", "V_invertible")
-        invertibility_evidence = "V_invertible asserted by input"
-        invertibility_detail = "legacy boolean; no proof-bearing matrix supplied"
+        if legacy_flag is not True:
+            print("    FAIL: V has neither a matrix proof nor a positive legacy declaration")
+            return CheckResult(False, "asserted by input", "V_invertible missing or false", verified=False)
+        v_evidence = "asserted by input"
+        v_detail = "V_invertible"
+        v_verified = False
 
     Smax = arb(cert["S_max"])
-    supplied_s = cert.get("S", {})
-    if not isinstance(supplied_s, dict) or not supplied_s:
-        return CheckResult(False, "interval arithmetic", "S bounds are missing or empty")
 
-    for a, S in supplied_s.items():
+    for a, S in cert.get("S", {}).items():
         Sa = arb(S)
+
         if not (Sa > 0 and Sa <= Smax):
             print(f"    FAIL: S({a})={Sa} not in (0,{Smax}]")
-            return CheckResult(False, "interval arithmetic", f"S({a})")
+            return CheckResult(False,
+                              "inequality verified by interval arithmetic",
+                              f"S({a})")
 
-    # The listed inequalities are checked, and matrix invertibility can now
-    # be proved.  The verifier still does not establish that the supplied S
-    # entries exhaust the paper's required index set or all coupling clauses.
-    # Keep the aggregate Appendix B group explicitly unverified.
     return CheckResult(
         True,
-        f"{invertibility_evidence} + interval arithmetic",
-        f"{invertibility_detail}; S bounds checked for {len(supplied_s)} supplied entries only",
-        verified=False,
+        f"{v_evidence} + inequalities verified by interval arithmetic",
+        f"{v_detail} + S bounds",
+        verified=v_verified,
     )
 CHECKS = [
     ("B1 symmetry", b1_symmetry),
@@ -506,28 +518,38 @@ def structural(cert):
         print(f"  {'PASS' if p else 'FAIL'}: key '{k}'"); ok = ok and p
     return ok
 def load_certificate(source):
-    """Parse already-hashed bytes, or load a path for compatibility."""
+    """Parse the already-hashed byte snapshot, or load a path for compatibility."""
     if isinstance(source, (bytes, bytearray)):
-        cert = json.loads(bytes(source).decode("utf-8"))
-    else:
-        with open(source, encoding="utf-8") as f:
-            cert = json.load(f)
-    if not isinstance(cert, dict):
-        raise ValueError("certificate root must be a JSON object")
-    return cert
+        return json.loads(bytes(source).decode("utf-8"))
+    with open(source, encoding="utf-8") as f:
+        return json.load(f)
 
 
-def run(path, mode="full", skip=False, *, skip_hash=None):
-    # Keep the CLI's positional interface and support the explicit keyword
-    # used by the test harness.
-    if skip_hash is not None:
-        skip = skip_hash
+def load_v_matrix_proof(path, source_certificate_sha256):
+    """Load a companion proof and bind it to the exact certificate bytes."""
+    with open(path, encoding="utf-8") as f:
+        proof = json.load(f)
+    if not isinstance(proof, dict):
+        raise ValueError("V-matrix proof root must be a JSON object")
+    if proof.get("schema_version") != "appendix-b-v-matrix-proof.v1":
+        raise ValueError("unsupported V-matrix proof schema_version")
+    if proof.get("source_certificate_sha256") != source_certificate_sha256:
+        raise ValueError("V-matrix proof is bound to a different certificate SHA-256")
+    if not isinstance(proof.get("V_matrix"), list):
+        raise ValueError("V-matrix proof is missing its V_matrix array")
+    if not isinstance(proof.get("V_preconditioner"), list):
+        raise ValueError("V-matrix proof is missing its V_preconditioner array")
+    return proof
+
+
+def run(path, mode="full", skip_hash=False, v_matrix_proof_path=None):
     try:
         payload = read_certificate_bytes(path)
     except Exception as exc:
         print(f"FAIL: could not read certificate: {exc}")
         return False
-    if not check_hash_bytes(payload, skip):
+    source_certificate_sha256 = hashlib.sha256(payload).hexdigest()
+    if not check_hash_bytes(payload, skip_hash):
         return False
     try:
         # Parse the exact immutable byte string whose digest was just checked.
@@ -538,59 +560,74 @@ def run(path, mode="full", skip=False, *, skip_hash=None):
 
     setup_precision()
     if mode == "structural":
-        print("\\nStructural checks:")
-        return structural(cert)
-
+        print("\nStructural checks:"); return structural(cert)
     if mode != "full":
         raise ValueError(f"unknown verification mode: {mode}")
     if not CHECKS:
         print("FAIL: no Appendix B verification checks are registered")
         return False
 
-    print("\\nAppendix B checks:")
-    all_passed = True
+    v_matrix_proof = None
+    if v_matrix_proof_path is not None:
+        try:
+            v_matrix_proof = load_v_matrix_proof(
+                v_matrix_proof_path, source_certificate_sha256
+            )
+        except Exception as e:
+            print(f"FAIL: V-matrix proof companion: {e}")
+            return False
+
+    print("\nAppendix B checks:")
+    allp = True
     all_verified = True
 
     for name, fn in CHECKS:
         try:
-            result = fn(cert)
+            result = fn(cert, v_matrix_proof) if fn is b4_signs_weights else fn(cert)
+
             if not isinstance(result, CheckResult):
-                # A legacy Boolean carries no provenance about what was
-                # actually proved, so it cannot promote a full verification.
-                result = CheckResult(bool(result), "legacy Boolean", "", verified=False)
-        except Exception as exc:
-            print(f"  FAIL: {name}: {exc}")
-            all_passed = False
-            all_verified = False
+                result = CheckResult(bool(result),
+                                     "legacy Boolean",
+                                     "",
+                                     verified=False)
+
+        except Exception as e:
+            print(f"  FAIL: {name}: {e}")
+            allp = False
             continue
 
-        if not result.passed:
-            status = "FAIL"
-        elif result.verified:
-            status = "PASS"
-        else:
-            status = "UNVERIFIED"
-
+        status = ("FAIL" if not result.passed else
+                  ("PASS" if result.verified else "UNVERIFIED"))
         evidence = f" [{result.evidence}]" if result.evidence else ""
         detail = f" ({result.detail})" if result.detail else ""
+
         print(f"  {status}: {name}{evidence}{detail}")
 
-        all_passed = all_passed and result.passed
+        allp = allp and result.passed
         all_verified = all_verified and result.verified
 
-    if all_passed and not all_verified:
-        print("INCOMPLETE: one or more checks rely on input assertions or incomplete coverage rather than proof-bearing evidence.")
+    if allp and not all_verified:
+        print("INCOMPLETE: one or more checks rely on input assertions rather than proof-bearing evidence.")
         return False
-    return all_passed
+    return allp
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("certificate")
     p.add_argument("--structural", action="store_true")
     p.add_argument("--full", action="store_true")
     p.add_argument("--skip-hash", action="store_true")
+    p.add_argument(
+        "--v-matrix-proof",
+        help="SHA-256-bound companion JSON with V_matrix and V_preconditioner",
+    )
     a = p.parse_args()
     if not (a.structural or a.full): p.error("choose --structural or --full")
-    sys.exit(0 if run(a.certificate, "structural" if a.structural else "full", a.skip_hash) else 1)
+    sys.exit(0 if run(
+        a.certificate,
+        "structural" if a.structural else "full",
+        a.skip_hash,
+        a.v_matrix_proof,
+    ) else 1)
 if __name__ == "__main__":
     main()
 

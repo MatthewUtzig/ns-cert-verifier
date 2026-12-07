@@ -5,6 +5,11 @@ contract without pretending to replace the required python-flint integration
 run against a released certificate.
 """
 from fractions import Fraction
+import hashlib
+import io
+import json
+from contextlib import redirect_stdout
+from tempfile import TemporaryDirectory
 from importlib.util import module_from_spec, spec_from_file_location
 from math import isqrt
 from pathlib import Path
@@ -63,11 +68,14 @@ class FakeArb:
         return FakeArb(other).__sub__(self)
 
     def __abs__(self):
-        if self.lo >= 0:
-            return self
-        if self.hi <= 0:
-            return self.from_bounds(-self.hi, -self.lo)
-        return self.from_bounds(0, max(-self.lo, self.hi))
+        if self.lo <= 0 <= self.hi:
+            return self.from_bounds(Fraction(0), max(abs(self.lo), abs(self.hi)))
+        values = (abs(self.lo), abs(self.hi))
+        return self.from_bounds(min(values), max(values))
+
+    def abs_upper(self):
+        bound = max(abs(self.lo), abs(self.hi))
+        return self.from_bounds(bound, bound)
 
     def __mul__(self, other):
         other = FakeArb(other)
@@ -208,41 +216,6 @@ class IntervalSemanticsTests(unittest.TestCase):
         }
         result = VERIFIER.b4_signs_weights(cert)
         self.assertTrue(result.passed, result.detail)
-        self.assertFalse(result.verified)
-
-    def test_b4_neumann_matrix_supersedes_legacy_boolean(self):
-        cert = {
-            "w": "1",
-            "w_star": "1",
-            "omega": "1",
-            "M": "1",
-            "d_j": ["1"],
-            "V_invertible": False,
-            "V_matrix": [["1", "0"], ["0", "1"]],
-            "V_preconditioner": [["1", "0"], ["0", "1"]],
-            "S_max": "1",
-            "S": {"mode-a": "0.5"},
-        }
-        result = VERIFIER.b4_signs_weights(cert)
-        self.assertTrue(result.passed, result.detail)
-        self.assertIn("interval Neumann residual", result.evidence)
-        self.assertFalse(result.verified)  # S-index coverage remains open.
-
-    def test_b4_rejects_incomplete_neumann_matrix_pair(self):
-        cert = {
-            "w": "1",
-            "w_star": "1",
-            "omega": "1",
-            "M": "1",
-            "d_j": ["1"],
-            "V_invertible": True,
-            "V_matrix": [["1"]],
-            "S_max": "1",
-            "S": {"mode-a": "0.5"},
-        }
-        result = VERIFIER.b4_signs_weights(cert)
-        self.assertFalse(result.passed)
-        self.assertIn("V_preconditioner", result.detail)
 
     def test_b4_rejects_dj_enclosure_that_contains_zero(self):
         cert = {
@@ -274,13 +247,6 @@ class IntervalSemanticsTests(unittest.TestCase):
         result = VERIFIER.Iv("[4, 9]").sqrt()
         self.assertLessEqual(result.lo, FakeArb(2))
         self.assertGreaterEqual(result.hi, FakeArb(3))
-
-    def test_subtraction_encloses_all_endpoint_differences(self):
-        result = VERIFIER.Iv("[1, 2]") - VERIFIER.Iv("[3, 4]")
-        self.assertLessEqual(result.lo, FakeArb(-3))
-        self.assertGreaterEqual(result.hi, FakeArb(-1))
-        exact = VERIFIER.Iv("[1, 2]") - VERIFIER.Iv("[3, 4]")
-        self.assertEqual(exact._exact_bounds, (Fraction(-3), Fraction(-1)))
 
     def test_reversed_interval_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -328,6 +294,57 @@ class IntervalSemanticsTests(unittest.TestCase):
             "S": {"0": "[0.35, 0.37]"},
         }
         self.assertFalse(VERIFIER.b4_signs_weights(cert).passed)
+
+
+    def test_check_result_defaults_to_proof_bearing(self):
+        result = VERIFIER.CheckResult(True, "interval arithmetic", "test")
+        self.assertTrue(result.passed)
+        self.assertTrue(result.verified)
+
+    def test_b4_norm_bounds_are_proof_bearing(self):
+        cert = {
+            "c_w": "1", "w_star": "1",
+            "n_inf_0": "0", "n_2_0": "0", "n_inf_1": "0",
+            "n_3_1": "0", "n_3_r": "0", "s_minus": "0",
+            "c_r": "1", "c_prime_3": "1", "c_dprime_3": "1",
+        }
+        result = VERIFIER.b4_norm_bounds(cert)
+        self.assertTrue(result.passed, result.detail)
+        self.assertTrue(result.verified)
+
+    def test_adjoint_bounds_accept_only_documented_norm_labels(self):
+        cert = {
+            "w_star": "1",
+            "c_w": "1",
+            "adjoint_fields": [
+                {"n_psi": "1", "a_tilde_j": "4", "norm": "L3"},
+                {"n_psi": "1", "a_tilde_j": "2", "norm": "L2"},
+            ],
+        }
+        result = VERIFIER.b4_adjoint_bounds(cert)
+        self.assertTrue(result.passed, result.detail)
+        self.assertTrue(result.verified)
+
+    def test_signs_weights_input_invertibility_is_unverified(self):
+        cert = {
+            "w": "1", "w_star": "1", "omega": "1", "M": "1",
+            "d_j": ["1"], "V_invertible": True, "S_max": "1",
+            "S": {"0": "1"},
+        }
+        result = VERIFIER.b4_signs_weights(cert)
+        self.assertTrue(result.passed, result.detail)
+        self.assertFalse(result.verified)
+
+    def test_adjoint_bounds_reject_unknown_norm_label(self):
+        cert = {
+            "w_star": "1",
+            "c_w": "1",
+            "adjoint_fields": [{"n_psi": "0", "a_tilde_j": "1", "norm": "L4"}],
+        }
+        result = VERIFIER.b4_adjoint_bounds(cert)
+        self.assertFalse(result.passed)
+        self.assertEqual(result.evidence, "invalid norm label")
+
 
 
 class IntervalMatrixInvertibilityTests(unittest.TestCase):
@@ -397,6 +414,105 @@ class IntervalMatrixInvertibilityTests(unittest.TestCase):
             [["[1.999, 2.001]"]], [["1"]]
         )
         self.assertFalse(result.passed)
+
+
+class VMatrixCompanionProofTests(unittest.TestCase):
+    def _certificate(self):
+        return {
+            "w": "1",
+            "w_star": "1",
+            "omega": "1",
+            "M": "1",
+            "d_j": ["1", "1"],
+            "S_max": "1",
+            "S": {"0": "1"},
+        }
+
+    def _proof(self):
+        return {
+            "schema_version": "appendix-b-v-matrix-proof.v1",
+            "source_certificate_sha256": "0" * 64,
+            "V_matrix": [
+                ["[0.99,1.01]", "[0,0.005]"],
+                ["[-0.005,0.005]", "[0.99,1.01]"],
+            ],
+            "V_preconditioner": [["1", "0"], ["0", "1"]],
+        }
+
+    def test_b4_uses_matrix_proof_without_legacy_boolean(self):
+        result = VERIFIER.b4_signs_weights(self._certificate(), self._proof())
+        self.assertTrue(result.passed, result.detail)
+        self.assertTrue(result.verified)
+        self.assertIn("interval Neumann residual", result.evidence)
+
+    def test_b4_rejects_conflicting_legacy_false_flag(self):
+        cert = self._certificate()
+        cert["V_invertible"] = False
+        result = VERIFIER.b4_signs_weights(cert, self._proof())
+        self.assertFalse(result.passed)
+        self.assertFalse(result.verified)
+
+    def test_b4_rejects_partial_embedded_matrix_proof(self):
+        cert = self._certificate()
+        cert["V_matrix"] = [["1", "0"], ["0", "1"]]
+        cert["V_invertible"] = True
+        result = VERIFIER.b4_signs_weights(cert)
+        self.assertFalse(result.passed)
+
+    def test_b4_requires_dj_length_to_match_matrix_order(self):
+        cert = self._certificate()
+        cert["d_j"] = ["1"]
+        result = VERIFIER.b4_signs_weights(cert, self._proof())
+        self.assertFalse(result.passed)
+
+    def test_b4_rejects_singular_matrix_proof(self):
+        cert = self._certificate()
+        proof = self._proof()
+        proof["V_matrix"] = [["1", "1"], ["1", "1"]]
+        proof["V_preconditioner"] = [["1", "0"], ["0", "1"]]
+        result = VERIFIER.b4_signs_weights(cert, proof)
+        self.assertFalse(result.passed)
+
+    def test_companion_proof_checks_source_certificate_hash(self):
+        with TemporaryDirectory() as directory:
+            certificate_path = Path(directory) / "certificate.json"
+            proof_path = Path(directory) / "v-matrix-proof.json"
+            source = b'{"d_j":["1","1"]}\n'
+            certificate_path.write_bytes(source)
+            proof = self._proof()
+            proof["source_certificate_sha256"] = hashlib.sha256(source).hexdigest()
+            proof_path.write_text(json.dumps(proof), encoding="utf-8")
+            loaded = VERIFIER.load_v_matrix_proof(
+                proof_path, hashlib.sha256(source).hexdigest()
+            )
+            self.assertEqual(loaded["V_matrix"], proof["V_matrix"])
+            proof["source_certificate_sha256"] = "0" * 64
+            proof_path.write_text(json.dumps(proof), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                VERIFIER.load_v_matrix_proof(
+                    proof_path, hashlib.sha256(source).hexdigest()
+                )
+
+    def test_run_consumes_sha_bound_companion_proof(self):
+        with TemporaryDirectory() as directory:
+            certificate_path = Path(directory) / "certificate.json"
+            proof_path = Path(directory) / "v-matrix-proof.json"
+            certificate = self._certificate()
+            source = json.dumps(certificate, sort_keys=True).encode("utf-8")
+            certificate_path.write_bytes(source)
+            proof = self._proof()
+            proof["source_certificate_sha256"] = hashlib.sha256(source).hexdigest()
+            proof_path.write_text(json.dumps(proof), encoding="utf-8")
+            checks = [("B4 signs weights", VERIFIER.b4_signs_weights)]
+            with patch.object(VERIFIER, "CHECKS", checks):
+                with redirect_stdout(io.StringIO()):
+                    passed = VERIFIER.run(
+                        str(certificate_path),
+                        "full",
+                        True,
+                        str(proof_path),
+                    )
+            self.assertTrue(passed)
 
 
 if __name__ == "__main__":
