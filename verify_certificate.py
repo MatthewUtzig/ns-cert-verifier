@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse, hashlib, json, sys
+from decimal import Decimal
 EXPECTED_HASH = "3f7a335b84b6c7631742cacc5343dfcd11cf72f5221ff79b2b9268790b4b22c5"
 try:
     from flint import arb as _arb_raw, ctx
@@ -15,11 +16,10 @@ if HAVE_FLINT:
     class Iv:
         """Closed interval with outward-rounded Arb endpoints.
 
-        Equality proves equality of exact point values. Python's != is the
-        logical complement of == and does not prove disjointness. Proofs of
-        separation must call provably_disjoint. Overlapping enclosures can be
-        neither provably equal nor provably disjoint, even though != is true
-        when equality is unproved.
+        Equality compares the represented lower/upper enclosures and is
+        reflexive. Use same_exact_point when a proof requires equality of
+        exact singleton values. Python's != is not a separation proof;
+        use provably_disjoint for that purpose.
         """
         __slots__ = ("lo", "hi", "_exact_bounds")
 
@@ -27,7 +27,7 @@ if HAVE_FLINT:
         def _exact_rational(value):
             if isinstance(value, bool) or isinstance(value, float):
                 return None
-            if isinstance(value, int):
+            if isinstance(value, (int, Decimal, Fraction)):
                 return Fraction(value)
             if isinstance(value, str):
                 s = value.strip()
@@ -496,17 +496,44 @@ def structural(cert):
         p = k in cert
         print(f"  {'PASS' if p else 'FAIL'}: key '{k}'"); ok = ok and p
     return ok
+def _reject_json_constant(value):
+    raise ValueError(f"non-finite JSON constant is not permitted: {value}")
+
+
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON object key: {key!r}")
+        result[key] = value
+    return result
+
+
+def load_strict_json_object(path, label):
+    """Load an unambiguous JSON object without binary-float conversion."""
+    with open(path, encoding="utf-8") as f:
+        data = json.load(
+            f,
+            parse_float=Decimal,
+            parse_constant=_reject_json_constant,
+            object_pairs_hook=_unique_json_object,
+        )
+    if not isinstance(data, dict):
+        raise ValueError(f"{label} root must be a JSON object")
+    return data
+
+
+def load_certificate_json(path):
+    return load_strict_json_object(path, "certificate")
+
+
 def load_certificate(path):
-    with open(path) as f:
-        return json.load(f)
+    return load_certificate_json(path)
 
 
 def load_v_matrix_proof(path, source_certificate_sha256):
-    """Load a companion proof and bind it to the exact certificate bytes."""
-    with open(path, encoding="utf-8") as f:
-        proof = json.load(f)
-    if not isinstance(proof, dict):
-        raise ValueError("V-matrix proof root must be a JSON object")
+    """Load a strict companion proof bound to the exact certificate bytes."""
+    proof = load_strict_json_object(path, "V-matrix proof")
     if proof.get("schema_version") != "appendix-b-v-matrix-proof.v1":
         raise ValueError("unsupported V-matrix proof schema_version")
     if proof.get("source_certificate_sha256") != source_certificate_sha256:
