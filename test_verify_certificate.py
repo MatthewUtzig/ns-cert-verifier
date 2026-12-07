@@ -162,7 +162,9 @@ def test_tree_missing_N_matrix_fails(good_cert):
 def test_tree_evidence_label(good_cert):
     r = v.b3_tree_condition(copy.deepcopy(good_cert))
     assert r.passed is True
-    assert "field present" in r.evidence
+    assert r.evidence == "structural assertion"
+    assert r.detail == "N_matrix on every node"
+    assert r.verified is False
 
 
 def test_signs_weights_V_false_fails(good_cert):

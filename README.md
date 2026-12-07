@@ -125,3 +125,18 @@ strong enough. The current schema retains the legacy `V_invertible` boolean
 as a required compatibility field; when both matrix fields are present, the
 interval-matrix proof supersedes that boolean. With only the boolean, B4
 remains `UNVERIFIED` and full verification exits nonzero.
+
+
+## B4 V-matrix companion proof
+
+The B4 matrix-invertibility helper can now be consumed by the full verifier.
+Supply a companion JSON file with `--v-matrix-proof PATH`. Its schema is
+`v_matrix_proof.schema.json`; it must contain `V_matrix`, an exact-rational
+`V_preconditioner`, and `source_certificate_sha256` matching the exact bytes
+of the original certificate. The published certificate is not rewritten.
+
+When the companion is valid, B4 recomputes the interval Neumann residual and
+marks the matrix obligation verified. Without a companion (or embedded
+proof-bearing matrix fields), the legacy `V_invertible` Boolean remains
+UNVERIFIED and cannot make a full verification pass. A mismatched source hash,
+partial matrix data, singular midpoint, or residual bound >= 1 fails closed.
