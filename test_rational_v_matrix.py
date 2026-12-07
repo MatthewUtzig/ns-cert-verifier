@@ -31,7 +31,7 @@ class RationalVMatrixTests(unittest.TestCase):
     def test_neumann_residual_certifies_near_identity_interval_matrix(self):
         with patch.object(verifier, "arb", ri.arb):
             result = verifier.check_interval_matrix_invertibility(
-                NEAR_IDENTITY, IDENTITY_PRECONDITIONER, expected_order=2
+                NEAR_IDENTITY, IDENTITY_PRECONDITIONER
             )
         self.assertTrue(result.passed)
         self.assertTrue(result.verified)
@@ -41,7 +41,7 @@ class RationalVMatrixTests(unittest.TestCase):
         singular = [["1", "1"], ["1", "1"]]
         with patch.object(verifier, "arb", ri.arb):
             result = verifier.check_interval_matrix_invertibility(
-                singular, IDENTITY_PRECONDITIONER, expected_order=2
+                singular, IDENTITY_PRECONDITIONER
             )
         self.assertFalse(result.passed)
 
@@ -58,7 +58,7 @@ class RationalVMatrixTests(unittest.TestCase):
             certificate = verifier.load_certificate_json(certificate_path)
             self.assertIsInstance(certificate["w"], Decimal)
             proof = {
-                "schema_version": "ns-cert-verifier-v-matrix-proof-v1",
+                "schema_version": "appendix-b-v-matrix-proof.v1",
                 "source_certificate_sha256": verifier.sha256_file(certificate_path),
                 "V_matrix": NEAR_IDENTITY,
                 "V_preconditioner": IDENTITY_PRECONDITIONER,
@@ -83,7 +83,7 @@ class RationalVMatrixTests(unittest.TestCase):
             proof_path = root / "v-matrix-proof.json"
             certificate_path.write_text(certificate_json, encoding="utf-8")
             proof = {
-                "schema_version": "ns-cert-verifier-v-matrix-proof-v1",
+                "schema_version": "appendix-b-v-matrix-proof.v1",
                 "source_certificate_sha256": verifier.sha256_file(certificate_path),
                 "V_matrix": NEAR_IDENTITY,
                 "V_preconditioner": IDENTITY_PRECONDITIONER,
@@ -109,8 +109,8 @@ class RationalVMatrixTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             proof_path = Path(directory) / "duplicate.json"
             proof_path.write_text(
-                '{"schema_version":"ns-cert-verifier-v-matrix-proof-v1",'
-                '"schema_version":"ns-cert-verifier-v-matrix-proof-v1"}',
+                '{"schema_version":"appendix-b-v-matrix-proof.v1",'
+                '"schema_version":"appendix-b-v-matrix-proof.v1"}',
                 encoding="utf-8",
             )
             with self.assertRaisesRegex(ValueError, "duplicate JSON object key"):
