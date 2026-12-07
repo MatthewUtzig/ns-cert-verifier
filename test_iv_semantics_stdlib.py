@@ -55,6 +55,20 @@ class FakeArb:
         other = FakeArb(other)
         return self.from_bounds(self.lo + other.lo, self.hi + other.hi)
 
+    def __sub__(self, other):
+        other = FakeArb(other)
+        return self.from_bounds(self.lo - other.hi, self.hi - other.lo)
+
+    def __rsub__(self, other):
+        return FakeArb(other).__sub__(self)
+
+    def __abs__(self):
+        if self.lo >= 0:
+            return self
+        if self.hi <= 0:
+            return self.from_bounds(-self.hi, -self.lo)
+        return self.from_bounds(0, max(-self.lo, self.hi))
+
     def __mul__(self, other):
         other = FakeArb(other)
         products = (
@@ -194,6 +208,41 @@ class IntervalSemanticsTests(unittest.TestCase):
         }
         result = VERIFIER.b4_signs_weights(cert)
         self.assertTrue(result.passed, result.detail)
+        self.assertFalse(result.verified)
+
+    def test_b4_neumann_matrix_supersedes_legacy_boolean(self):
+        cert = {
+            "w": "1",
+            "w_star": "1",
+            "omega": "1",
+            "M": "1",
+            "d_j": ["1"],
+            "V_invertible": False,
+            "V_matrix": [["1", "0"], ["0", "1"]],
+            "V_preconditioner": [["1", "0"], ["0", "1"]],
+            "S_max": "1",
+            "S": {"mode-a": "0.5"},
+        }
+        result = VERIFIER.b4_signs_weights(cert)
+        self.assertTrue(result.passed, result.detail)
+        self.assertIn("interval Neumann residual", result.evidence)
+        self.assertFalse(result.verified)  # S-index coverage remains open.
+
+    def test_b4_rejects_incomplete_neumann_matrix_pair(self):
+        cert = {
+            "w": "1",
+            "w_star": "1",
+            "omega": "1",
+            "M": "1",
+            "d_j": ["1"],
+            "V_invertible": True,
+            "V_matrix": [["1"]],
+            "S_max": "1",
+            "S": {"mode-a": "0.5"},
+        }
+        result = VERIFIER.b4_signs_weights(cert)
+        self.assertFalse(result.passed)
+        self.assertIn("V_preconditioner", result.detail)
 
     def test_b4_rejects_dj_enclosure_that_contains_zero(self):
         cert = {
@@ -225,6 +274,13 @@ class IntervalSemanticsTests(unittest.TestCase):
         result = VERIFIER.Iv("[4, 9]").sqrt()
         self.assertLessEqual(result.lo, FakeArb(2))
         self.assertGreaterEqual(result.hi, FakeArb(3))
+
+    def test_subtraction_encloses_all_endpoint_differences(self):
+        result = VERIFIER.Iv("[1, 2]") - VERIFIER.Iv("[3, 4]")
+        self.assertLessEqual(result.lo, FakeArb(-3))
+        self.assertGreaterEqual(result.hi, FakeArb(-1))
+        exact = VERIFIER.Iv("[1, 2]") - VERIFIER.Iv("[3, 4]")
+        self.assertEqual(exact._exact_bounds, (Fraction(-3), Fraction(-1)))
 
     def test_reversed_interval_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -317,6 +373,28 @@ class IntervalMatrixInvertibilityTests(unittest.TestCase):
         result = VERIFIER.check_interval_matrix_invertibility(
             [["1", "0"]],
             [["1", "0"]],
+        )
+        self.assertFalse(result.passed)
+
+
+    def test_neumann_strict_boundary_requires_norm_strictly_below_one(self):
+        equal_to_one = VERIFIER.check_interval_matrix_invertibility(
+            [["2"]], [["1"]]
+        )
+        below_one = VERIFIER.check_interval_matrix_invertibility(
+            [["1.999"]], [["1"]]
+        )
+        above_one = VERIFIER.check_interval_matrix_invertibility(
+            [["2.001"]], [["1"]]
+        )
+        self.assertFalse(equal_to_one.passed)
+        self.assertTrue(below_one.passed)
+        self.assertTrue(below_one.verified)
+        self.assertFalse(above_one.passed)
+
+    def test_neumann_interval_crossing_strict_boundary_is_rejected(self):
+        result = VERIFIER.check_interval_matrix_invertibility(
+            [["[1.999, 2.001]"]], [["1"]]
         )
         self.assertFalse(result.passed)
 
