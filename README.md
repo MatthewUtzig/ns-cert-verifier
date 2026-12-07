@@ -140,3 +140,36 @@ marks the matrix obligation verified. Without a companion (or embedded
 proof-bearing matrix fields), the legacy `V_invertible` Boolean remains
 UNVERIFIED and cannot make a full verification pass. A mismatched source hash,
 partial matrix data, singular midpoint, or residual bound >= 1 fails closed.
+
+
+## Exact-rational backend and B4 matrix proof
+
+A standard-library-only arithmetic backend is available:
+
+```bash
+python3 verify_certificate_rational.py certificate.json --full --skip-hash \
+  --v-matrix-proof v-matrix-proof.json
+```
+
+It uses exact `fractions.Fraction` arithmetic and parses JSON decimal tokens as
+`decimal.Decimal`; it does not depend on python-flint. Square roots are
+enclosed by outward-rounded dyadic rational bounds. The B4 V-matrix companion
+check is also supported: for an interval `X = [a,b]`, `abs_upper()` returns
+the conservative enclosure `[0, max(|a|, |b|)]`. The row-sum test therefore
+bounds the induced infinity norm of `I - R V` using exact rational arithmetic.
+
+If the computed upper bound is strictly below one, the Neumann-series
+criterion proves that every matrix in the supplied interval box is
+nonsingular. Since `R` is a square exact-point preconditioner, nonsingularity
+of `R V` implies nonsingularity of `V`.
+
+**Scope limitation:** this proves invertibility of the supplied interval
+matrix box. It does not prove that the box encloses the mathematical V matrix
+defined by the Alpöge–Buckmaster certificate. That enclosure and its derivation
+remain separate proof obligations. The SHA-256 field binds the companion file
+to the exact certificate bytes; it does not authenticate the correctness of
+the interval data.
+
+Certificate and companion JSON are parsed strictly: duplicate object keys and
+non-finite constants are rejected, and decimal tokens are preserved as
+`Decimal` rather than silently converted to binary floats.

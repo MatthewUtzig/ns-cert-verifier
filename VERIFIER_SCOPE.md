@@ -89,3 +89,28 @@ Each `CheckResult` distinguishes `passed` from `verified`. `passed` records whet
 - This proves only the V-invertibility sub-obligation. It does not certify that
   the interval entries enclose the defining integrals, nor any other Appendix B
   condition. The actual certificate data remain required.
+
+
+## Exact-rational B4 companion verification
+
+The `verify_certificate_rational.py` entry point replaces the optional Arb
+backend with exact rational intervals. Its B4 V-matrix path uses
+`RationalBall.abs_upper()`, returning `[0, max(|lo|, |hi|)]`; this is a
+conservative upper enclosure suitable for the interval row-sum bound.
+
+For an exact-point square preconditioner R and an interval matrix V, the
+verifier encloses every entry of `I - R V`. If the upper bound on every row
+sum of absolute values is strictly below one, then
+`||I - R V||_infinity < 1`. The Neumann series makes `R V` invertible, and
+therefore V is invertible. The rational backend evaluates this criterion with
+exact Fraction endpoints; no floating-point rounding is involved.
+
+The strict JSON loader rejects duplicate keys and NaN/Infinity, and parses
+decimal JSON tokens as Decimal. The SHA-256 binding is over the exact source
+certificate bytes.
+
+This is still only a verifier for the supplied interval enclosure. It does
+**not** establish that the enclosure contains the actual certificate-defined
+V matrix, nor does it verify the external derivation of that enclosure. A
+successful B4 result must not be reported as verification of the full
+Alpöge–Buckmaster certificate or the blow-up theorem.
