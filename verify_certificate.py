@@ -244,18 +244,39 @@ class CheckResult:
         return self.passed
 
 
-def sha256_file(p):
-    h = hashlib.sha256()
-    with open(p,"rb") as f:
-        for c in iter(lambda: f.read(65536), b""): h.update(c)
-    return h.hexdigest()
-def check_hash(p, skip=False):
+def read_certificate_bytes(p):
+    """Read once so the bytes hashed are exactly the bytes later parsed."""
+    with open(p, "rb") as f:
+        return f.read()
+
+
+def check_hash_bytes(data, skip=False):
+    if not isinstance(data, (bytes, bytearray)):
+        print("FAIL: certificate payload must be bytes")
+        return False
     if skip:
-        print("WARN: hash check skipped (test mode)"); return True
-    a = sha256_file(p)
-    if a != EXPECTED_HASH:
-        print(f"FAIL: hash mismatch\n  expected {EXPECTED_HASH}\n  actual {a}"); return False
-    print("PASS: hash matches published value"); return True
+        print("WARN: hash check skipped (test mode)")
+        return True
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != EXPECTED_HASH:
+        print(f"FAIL: hash mismatch\n  expected {EXPECTED_HASH}\n  actual {actual}")
+        return False
+    print("PASS: hash matches published value")
+    return True
+
+
+def sha256_file(p):
+    return hashlib.sha256(read_certificate_bytes(p)).hexdigest()
+
+
+def check_hash(p, skip=False):
+    """Compatibility wrapper; run() binds hash and parse to one byte snapshot."""
+    try:
+        data = read_certificate_bytes(p)
+    except Exception as exc:
+        print(f"FAIL: could not read certificate: {exc}")
+        return False
+    return check_hash_bytes(data, skip)
 def setup_precision():
     if HAVE_FLINT: ctx.prec = 128
 def b1_symmetry(cert):
@@ -496,8 +517,11 @@ def structural(cert):
         p = k in cert
         print(f"  {'PASS' if p else 'FAIL'}: key '{k}'"); ok = ok and p
     return ok
-def load_certificate(path):
-    with open(path) as f:
+def load_certificate(source):
+    """Parse the already-hashed byte snapshot, or load a path for compatibility."""
+    if isinstance(source, (bytes, bytearray)):
+        return json.loads(bytes(source).decode("utf-8"))
+    with open(source, encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -519,12 +543,29 @@ def load_v_matrix_proof(path, source_certificate_sha256):
 
 
 def run(path, mode="full", skip_hash=False, v_matrix_proof_path=None):
-    source_certificate_sha256 = sha256_file(path)
-    if not check_hash(path, skip_hash): return False
-    cert = load_certificate(path)
+    try:
+        payload = read_certificate_bytes(path)
+    except Exception as exc:
+        print(f"FAIL: could not read certificate: {exc}")
+        return False
+    source_certificate_sha256 = hashlib.sha256(payload).hexdigest()
+    if not check_hash_bytes(payload, skip_hash):
+        return False
+    try:
+        # Parse the exact immutable byte string whose digest was just checked.
+        cert = load_certificate(payload)
+    except Exception as exc:
+        print(f"FAIL: could not load certificate: {exc}")
+        return False
+
     setup_precision()
     if mode == "structural":
         print("\nStructural checks:"); return structural(cert)
+    if mode != "full":
+        raise ValueError(f"unknown verification mode: {mode}")
+    if not CHECKS:
+        print("FAIL: no Appendix B verification checks are registered")
+        return False
 
     v_matrix_proof = None
     if v_matrix_proof_path is not None:

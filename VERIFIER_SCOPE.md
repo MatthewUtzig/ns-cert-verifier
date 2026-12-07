@@ -89,3 +89,6 @@ Each `CheckResult` distinguishes `passed` from `verified`. `passed` records whet
 - This proves only the V-invertibility sub-obligation. It does not certify that
   the interval entries enclose the defining integrals, nor any other Appendix B
   condition. The actual certificate data remain required.
+- The full runner hashes and parses one immutable byte snapshot of the original
+  certificate, avoiding a hash/parse time-of-check-to-time-of-use gap.
+- Full mode fails closed when no Appendix B checks are registered.

@@ -140,3 +140,8 @@ marks the matrix obligation verified. Without a companion (or embedded
 proof-bearing matrix fields), the legacy `V_invertible` Boolean remains
 UNVERIFIED and cannot make a full verification pass. A mismatched source hash,
 partial matrix data, singular midpoint, or residual bound >= 1 fails closed.
+
+The full runner reads the original certificate once, hashes that immutable byte
+snapshot, and parses those same bytes; it does not reopen the certificate path
+between hash verification and JSON parsing. Full mode also fails closed if no
+Appendix B verification checks are registered.

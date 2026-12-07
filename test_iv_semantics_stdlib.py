@@ -64,6 +64,9 @@ class FakeArb:
         other = FakeArb(other)
         return self.from_bounds(self.lo - other.hi, self.hi - other.lo)
 
+    def __rsub__(self, other):
+        return FakeArb(other).__sub__(self)
+
     def __abs__(self):
         if self.lo <= 0 <= self.hi:
             return self.from_bounds(Fraction(0), max(abs(self.lo), abs(self.hi)))
@@ -387,6 +390,28 @@ class IntervalMatrixInvertibilityTests(unittest.TestCase):
         result = VERIFIER.check_interval_matrix_invertibility(
             [["1", "0"]],
             [["1", "0"]],
+        )
+        self.assertFalse(result.passed)
+
+
+    def test_neumann_strict_boundary_requires_norm_strictly_below_one(self):
+        equal_to_one = VERIFIER.check_interval_matrix_invertibility(
+            [["2"]], [["1"]]
+        )
+        below_one = VERIFIER.check_interval_matrix_invertibility(
+            [["1.999"]], [["1"]]
+        )
+        above_one = VERIFIER.check_interval_matrix_invertibility(
+            [["2.001"]], [["1"]]
+        )
+        self.assertFalse(equal_to_one.passed)
+        self.assertTrue(below_one.passed)
+        self.assertTrue(below_one.verified)
+        self.assertFalse(above_one.passed)
+
+    def test_neumann_interval_crossing_strict_boundary_is_rejected(self):
+        result = VERIFIER.check_interval_matrix_invertibility(
+            [["[1.999, 2.001]"]], [["1"]]
         )
         self.assertFalse(result.passed)
 
